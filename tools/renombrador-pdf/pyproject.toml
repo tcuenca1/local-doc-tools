@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "renombrador-pdf"
+version = "1.0.0"
+description = "Renombrado inteligente y no destructivo de PDFs académicos/técnicos a ApellidoAño_TemaCorto.pdf con Google Gemini."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "pypdf>=5.0.0",
+    "google-genai>=1.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.scripts]
+renombrador-pdf = "renombrador_pdfs:main"
+
+[tool.setuptools]
+py-modules = ["renombrador_pdfs"]

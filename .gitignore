@@ -1,0 +1,35 @@
+# Entornos virtuales y compilación Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secretos y configuración personal local
+.env
+.env.*
+!.env.example
+redact_names.txt
+
+# Archivos del sistema y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+.vscode/
+.idea/
+
+# Salidas temporales y pruebas locales
+*.log
+Docs_Merge*.pdf
+*_contexto*.md
+*_Renombrados/

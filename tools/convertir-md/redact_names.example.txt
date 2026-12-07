@@ -1,0 +1,8 @@
+# Copia este archivo a `redact_names.txt` (ignorado por Git) y escribe
+# un nombre completo por línea. Las líneas que empiezan con `#` se ignoran.
+# La búsqueda es insensible a tildes, ñ y al orden "Apellido, Nombre".
+#
+# Ejemplos ficticios:
+Ana Torres
+Carlos Mendoza
+María López

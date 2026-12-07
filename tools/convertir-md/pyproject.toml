@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "convertir-md"
+version = "1.0.0"
+description = "Conversor multiformato local a Markdown con anonimización opcional de nombres propios."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "markitdown[pdf,docx,pptx,xlsx]>=0.1.0",
+]
+
+[project.scripts]
+convertir-md = "convertir_md:main"
+
+[tool.setuptools]
+py-modules = ["convertir_md"]

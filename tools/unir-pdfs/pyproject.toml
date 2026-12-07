@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unir-pdfs"
+version = "1.0.0"
+description = "Ensamblador local para unir PDFs y convertir documentos Office/Markdown en un solo PDF ordenado naturalmente."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "pymupdf>=1.24.0",
+    "markdown>=3.6",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.scripts]
+unir-pdfs = "unir_pdfs:main"
+
+[tool.setuptools]
+py-modules = ["unir_pdfs"]

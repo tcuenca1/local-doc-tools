@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "analizar-pdf"
+version = "1.0.0"
+description = "Transcripción literal y descripción técnica de imágenes en PDF a Markdown con Google Gemini File API."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "pymupdf>=1.24.0",
+    "google-genai>=1.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.scripts]
+analizar-pdf = "analizar_pdf:main"
+
+[tool.setuptools]
+py-modules = ["analizar_pdf"]
