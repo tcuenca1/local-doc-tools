@@ -24,7 +24,7 @@ jobs:
       - name: Package each tool independently
         run: |
           mkdir -p dist
-          for tool in analizar-pdf convertir-md renombrador-pdf unir-pdfs; do
+          for tool in analizar-pdf comprimir-pdf convertir-md dividir-pdf renombrador-pdf unir-pdfs; do
             stage="dist/${tool}"
             mkdir -p "${stage}"
             cp -r "tools/${tool}/." "${stage}/"
@@ -41,6 +41,8 @@ jobs:
           generate_release_notes: true
           files: |
             dist/analizar-pdf.zip
+            dist/comprimir-pdf.zip
             dist/convertir-md.zip
+            dist/dividir-pdf.zip
             dist/renombrador-pdf.zip
             dist/unir-pdfs.zip

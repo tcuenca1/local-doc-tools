@@ -21,7 +21,7 @@ if errorlevel 1 goto FIN
 
 echo Iniciando analisis profundo...
 echo -------------------------------------------------------
-"%VENV_PY%" "%~dp0%NOMBRE_PY%" %*
+"%VENV_PY%" "%~dp0%NOMBRE_PY%" --interactive %*
 goto FIN
 
 :MODO_INTERACTIVO

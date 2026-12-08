@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -36,12 +38,82 @@ SYSTEM_PROMPT = (
 def configurar_consola() -> None:
     if os.name == "nt":
         os.system("chcp 65001 > nul")
+        os.system("")
         if hasattr(sys.stdout, "reconfigure"):
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
+def elegir_opcion_flechas(
+    titulo: str,
+    opciones: list[str],
+    indice_inicial: int = 0,
+) -> int:
+    """Selector interactivo con flechas ↑/↓ y Enter sin dependencias externas."""
+    if not opciones:
+        return -1
+    if not sys.stdin.isatty():
+        return indice_inicial
+
+    idx = max(0, min(indice_inicial, len(opciones) - 1))
+    print(f"\n{titulo} (usa ↑/↓ y presiona Enter):")
+
+    def _dibujar(primera_vez: bool) -> None:
+        if not primera_vez:
+            sys.stdout.write(f"\x1b[{len(opciones)}A")
+        for i, texto in enumerate(opciones):
+            prefijo = "  ▶ " if i == idx else "    "
+            sys.stdout.write(f"\r\x1b[2K{prefijo}{texto}\n")
+        sys.stdout.flush()
+
+    _dibujar(primera_vez=True)
+
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            while True:
+                tecla = msvcrt.getwch()
+                if tecla in ("\x00", "\xe0"):
+                    especial = msvcrt.getwch()
+                    if especial == "H":
+                        idx = (idx - 1) % len(opciones)
+                        _dibujar(primera_vez=False)
+                    elif especial == "P":
+                        idx = (idx + 1) % len(opciones)
+                        _dibujar(primera_vez=False)
+                elif tecla in ("\r", "\n"):
+                    return idx
+                elif tecla == "\x03":
+                    raise KeyboardInterrupt
+        else:
+            import termios
+            import tty
+
+            fd = sys.stdin.fileno()
+            viejo = termios.tcgetattr(fd)
+            try:
+                tty.setraw(fd)
+                while True:
+                    ch = sys.stdin.read(1)
+                    if ch == "\x1b":
+                        seq = sys.stdin.read(2)
+                        if seq == "[A":
+                            idx = (idx - 1) % len(opciones)
+                            _dibujar(primera_vez=False)
+                        elif seq == "[B":
+                            idx = (idx + 1) % len(opciones)
+                            _dibujar(primera_vez=False)
+                    elif ch in ("\r", "\n"):
+                        return idx
+                    elif ch == "\x03":
+                        raise KeyboardInterrupt
+            finally:
+                termios.tcsetattr(fd, termios.TCSADRAIN, viejo)
+    except Exception:
+        return idx
+
+
 def cargar_entorno(env_file: str | None = None) -> Path:
-    """Carga variables desde --env-file, carpeta local, carpeta padre o directorio actual."""
     from dotenv import load_dotenv
 
     script_dir = Path(__file__).resolve().parent
@@ -51,12 +123,7 @@ def cargar_entorno(env_file: str | None = None) -> Path:
         load_dotenv(dotenv_path=Path(env_file))
         return Path(env_file)
 
-    candidatos = [
-        Path.cwd() / ".env",
-        ruta_env_local,
-        script_dir.parent / ".env",
-    ]
-    for candidato in candidatos:
+    for candidato in (Path.cwd() / ".env", ruta_env_local, script_dir.parent / ".env"):
         if candidato.exists():
             load_dotenv(dotenv_path=candidato)
             return candidato
@@ -69,7 +136,6 @@ def resolver_configuracion(
     modelo_cli: str | None = None,
     env_file: str | None = None,
 ) -> tuple[str, str]:
-    """Resuelve (api_key, modelo) desde variables de entorno o prompt interactivo si hay TTY."""
     ruta_env_destino = cargar_entorno(env_file)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
@@ -102,23 +168,55 @@ def resolver_configuracion(
     return api_key, modelo
 
 
-def obtener_ruta_salida_unica(ruta_pdf: str, output_dir: str | None = None) -> str:
-    """Genera una ruta .md única sin sobrescribir archivos existentes."""
+def obtener_ruta_salida_base(ruta_pdf: str, output_dir: str | None = None) -> Path:
     ruta_abs = Path(ruta_pdf).resolve()
     directorio = Path(output_dir).resolve() if output_dir else ruta_abs.parent
     directorio.mkdir(parents=True, exist_ok=True)
+    return directorio / f"{ruta_abs.stem}_contexto.md"
 
-    base = directorio / f"{ruta_abs.stem}_contexto"
-    candidato = f"{base}.md"
+
+def obtener_ruta_salida_unica(ruta_pdf: str, output_dir: str | None = None) -> str:
+    base_md = obtener_ruta_salida_base(ruta_pdf, output_dir=output_dir)
+    base_sin_ext = str(base_md.with_suffix(""))
+    candidato = f"{base_sin_ext}.md"
     contador = 1
     while os.path.exists(candidato):
-        candidato = f"{base}_{contador}.md"
+        candidato = f"{base_sin_ext}_{contador}.md"
         contador += 1
     return candidato
 
 
+def detectar_ultima_pagina_procesada(ruta_md: Path) -> int:
+    """Detecta la última página transcrita buscando marcadores `--- [Página X] ---`."""
+    if not ruta_md.is_file():
+        return 0
+    contenido = ruta_md.read_text(encoding="utf-8", errors="ignore")
+    coincidencias = re.findall(r"---\s*\[P[aá]gina\s+(\d+)\]\s*---", contenido, flags=re.IGNORECASE)
+    if not coincidencias:
+        return 0
+    return max(int(num) for num in coincidencias)
+
+
+def calcular_rango_y_llamadas(
+    total_paginas: int,
+    from_page: int | None,
+    to_page: int | None,
+    paginas_por_bloque: int,
+    ultima_reanudada: int = 0,
+) -> tuple[int, int, int]:
+    """Devuelve (pagina_inicio_1based, pagina_fin_1based, cantidad_llamadas_api)."""
+    if total_paginas <= 0:
+        return 0, 0, 0
+    inicio = max(1, from_page or 1, ultima_reanudada + 1)
+    fin = min(total_paginas, to_page or total_paginas)
+    if inicio > fin:
+        return inicio, fin, 0
+    paginas_objetivo = fin - inicio + 1
+    llamadas = math.ceil(paginas_objetivo / max(1, paginas_por_bloque))
+    return inicio, fin, llamadas
+
+
 def extraer_bloque_pdf_temporal(doc_origen, pag_inicio: int, pag_fin: int) -> str:
-    """Crea un PDF temporal con el rango de páginas [pag_inicio, pag_fin] (base 0)."""
     import pymupdf as fitz
 
     fd, ruta_temp = tempfile.mkstemp(
@@ -142,7 +240,6 @@ def transcribir_bloque_con_ia(
     num_pag_inicio: int,
     num_pag_fin: int,
 ) -> str:
-    """Sube el bloque PDF a la File API, solicita transcripción literal y elimina el archivo remoto."""
     from google.genai import types
 
     archivo_remoto = None
@@ -218,50 +315,117 @@ def transcribir_bloque_con_ia(
                 )
 
 
+def inspeccionar_plan_pdfs(
+    lista_pdfs: list[str],
+    paginas_por_bloque: int,
+    from_page: int | None,
+    to_page: int | None,
+    resume: bool,
+    output_dir: str | None,
+) -> list[dict]:
+    import pymupdf as fitz
+
+    plan: list[dict] = []
+    for ruta in lista_pdfs:
+        try:
+            doc = fitz.open(ruta)
+            total = len(doc)
+            doc.close()
+        except Exception as exc:
+            plan.append({"ruta": ruta, "error": str(exc), "total": 0, "llamadas": 0})
+            continue
+
+        ruta_base = obtener_ruta_salida_base(ruta, output_dir=output_dir)
+        ultima = detectar_ultima_pagina_procesada(ruta_base) if resume else 0
+        ini, fin, llamadas = calcular_rango_y_llamadas(
+            total_paginas=total,
+            from_page=from_page,
+            to_page=to_page,
+            paginas_por_bloque=paginas_por_bloque,
+            ultima_reanudada=ultima,
+        )
+        plan.append(
+            {
+                "ruta": ruta,
+                "total": total,
+                "inicio": ini,
+                "fin": fin,
+                "llamadas": llamadas,
+                "ultima_reanudada": ultima,
+                "ruta_base": ruta_base,
+                "error": None,
+            }
+        )
+    return plan
+
+
+def imprimir_resumen_plan(plan: list[dict], modelo: str, paginas_por_bloque: int, resume: bool) -> int:
+    total_llamadas = sum(item["llamadas"] for item in plan)
+    print("\n=======================================================")
+    print(" RESUMEN PREVIO DE ANÁLISIS (ESTIMACIÓN DE LLAMADAS)")
+    print("=======================================================")
+    print(f"  Modelo: {modelo} | Páginas por bloque: {paginas_por_bloque} | Reanudar: {'Sí' if resume else 'No'}")
+    for item in plan:
+        nombre = os.path.basename(item["ruta"])
+        if item["error"]:
+            print(f"  - {nombre}: [ERROR al abrir: {item['error']}]")
+        elif item["llamadas"] == 0:
+            print(f"  - {nombre}: sin páginas pendientes (total {item['total']} págs.)")
+        else:
+            extra = f" (reanuda tras pág. {item['ultima_reanudada']})" if item["ultima_reanudada"] else ""
+            print(
+                f"  - {nombre}: págs. {item['inicio']}-{item['fin']} de {item['total']}"
+                f" -> {item['llamadas']} llamada(s) a Gemini{extra}"
+            )
+    print(f"  Total estimado de llamadas a la API: {total_llamadas}")
+    print("=======================================================")
+    return total_llamadas
+
+
 def procesar_pdf(
     client,
     modelo: str,
-    ruta_pdf: str,
+    item_plan: dict,
     paginas_por_bloque: int = PAGINAS_POR_BLOQUE_DEFECTO,
+    resume: bool = False,
     output_dir: str | None = None,
 ) -> str | None:
     import pymupdf as fitz
 
+    ruta_pdf = item_plan["ruta"]
     nombre_archivo = os.path.basename(ruta_pdf)
-    print("\n=======================================================")
-    print(f"Procesando: {nombre_archivo}")
-    print("=======================================================")
 
-    try:
-        doc = fitz.open(ruta_pdf)
-    except Exception as exc:
-        print(f"[ERROR] No se pudo abrir el PDF '{nombre_archivo}': {exc}")
+    if item_plan["error"] or item_plan["llamadas"] == 0:
+        print(f"\n[OMITIDO] {nombre_archivo}: no hay páginas pendientes por procesar.")
         return None
 
-    total_paginas = len(doc)
-    if total_paginas == 0:
-        print(f"[AVISO] El archivo '{nombre_archivo}' no contiene páginas.")
-        doc.close()
-        return None
+    doc = fitz.open(ruta_pdf)
+    total_paginas = item_plan["total"]
+    pag_ini_1 = item_plan["inicio"]
+    pag_fin_1 = item_plan["fin"]
 
-    ruta_salida = obtener_ruta_salida_unica(ruta_pdf, output_dir=output_dir)
-    print(f"Total de páginas: {total_paginas} (bloques de {paginas_por_bloque} págs.)")
-    print(f"Modelo: {modelo}")
-    print(f"Archivo de salida: {os.path.basename(ruta_salida)}\n")
-
-    encabezado = (
-        f"# Transcripción Íntegra y Contexto Visual: {nombre_archivo}\n\n"
-        f"- **Archivo origen**: `{nombre_archivo}`\n"
-        f"- **Total de páginas**: {total_paginas}\n"
-        f"- **Modelo de extracción**: `{modelo}`\n\n"
-        f"---\n\n"
-    )
-    with open(ruta_salida, "w", encoding="utf-8") as f_out:
-        f_out.write(encabezado)
+    if resume and item_plan["ruta_base"].exists():
+        ruta_salida = str(item_plan["ruta_base"])
+        print(f"\nReanudando '{nombre_archivo}' en: {os.path.basename(ruta_salida)}")
+    else:
+        ruta_salida = obtener_ruta_salida_unica(ruta_pdf, output_dir=output_dir)
+        encabezado = (
+            f"# Transcripción Íntegra y Contexto Visual: {nombre_archivo}\n\n"
+            f"- **Archivo origen**: `{nombre_archivo}`\n"
+            f"- **Total de páginas**: {total_paginas}\n"
+            f"- **Rango procesado**: {pag_ini_1}-{pag_fin_1}\n"
+            f"- **Modelo de extracción**: `{modelo}`\n\n"
+            f"---\n\n"
+        )
+        with open(ruta_salida, "w", encoding="utf-8") as f_out:
+            f_out.write(encabezado)
+        print(f"\nProcesando '{nombre_archivo}' -> {os.path.basename(ruta_salida)}")
 
     try:
-        for inicio in range(0, total_paginas, paginas_por_bloque):
-            fin = min(inicio + paginas_por_bloque - 1, total_paginas - 1)
+        inicio_idx = pag_ini_1 - 1
+        fin_idx_max = pag_fin_1 - 1
+        for inicio in range(inicio_idx, fin_idx_max + 1, paginas_por_bloque):
+            fin = min(inicio + paginas_por_bloque - 1, fin_idx_max)
             pag_humana_ini = inicio + 1
             pag_humana_fin = fin + 1
 
@@ -280,10 +444,8 @@ def procesar_pdf(
                     pag_humana_ini,
                     pag_humana_fin,
                 )
-
                 with open(ruta_salida, "a", encoding="utf-8") as f_out:
                     f_out.write(f"\n\n{texto_md_bloque}\n\n")
-
                 print("[OK]")
             except Exception as exc_bloque:
                 print(f"[ERROR: {exc_bloque}]")
@@ -299,12 +461,12 @@ def procesar_pdf(
                     except OSError:
                         pass
 
-            if fin + 1 < total_paginas:
+            if fin < fin_idx_max:
                 time.sleep(PAUSA_ENTRE_LLAMADAS_SEG)
     finally:
         doc.close()
 
-    print(f"\n[OK] Finalizado: {ruta_salida}")
+    print(f"[OK] Finalizado: {ruta_salida}")
     return ruta_salida
 
 
@@ -319,6 +481,68 @@ def recolectar_pdfs(argumentos: list[str]) -> list[str]:
         elif os.path.isfile(ruta) and ruta.lower().endswith(".pdf"):
             pdfs.append(ruta)
     return pdfs
+
+
+def configurar_interactivo(args: argparse.Namespace, lista_pdfs: list[str], modelo: str) -> tuple[bool, list[dict]]:
+    plan = inspeccionar_plan_pdfs(
+        lista_pdfs,
+        paginas_por_bloque=args.pages_per_chunk,
+        from_page=args.from_page,
+        to_page=args.to_page,
+        resume=args.resume,
+        output_dir=args.output_dir,
+    )
+    imprimir_resumen_plan(plan, modelo, args.pages_per_chunk, args.resume)
+
+    while True:
+        opcion = elegir_opcion_flechas(
+            "¿Cómo deseas continuar?",
+            [
+                "Ejecutar ahora con esta configuración",
+                "Configurar opciones (rango de páginas, bloque o reanudación)",
+                "Cancelar",
+            ],
+            indice_inicial=0,
+        )
+        if opcion == 0:
+            return True, plan
+        if opcion == 2 or opcion < 0:
+            return False, plan
+
+        desde_txt = input(
+            f"\nPágina inicial (Enter = {args.from_page or 1}): "
+        ).strip()
+        if desde_txt.isdigit() and int(desde_txt) >= 1:
+            args.from_page = int(desde_txt)
+
+        hasta_txt = input(
+            f"Página final (Enter = {args.to_page or 'última'}): "
+        ).strip()
+        if hasta_txt.isdigit() and int(hasta_txt) >= 1:
+            args.to_page = int(hasta_txt)
+
+        bloque_txt = input(
+            f"Páginas por bloque (Enter = {args.pages_per_chunk}): "
+        ).strip()
+        if bloque_txt.isdigit() and int(bloque_txt) >= 1:
+            args.pages_per_chunk = int(bloque_txt)
+
+        reanudar_idx = elegir_opcion_flechas(
+            "¿Reanudar si ya existe un archivo *_contexto.md previo?",
+            ["Sí, reanudar desde la última página procesada", "No, crear un archivo nuevo"],
+            indice_inicial=0 if args.resume else 1,
+        )
+        args.resume = reanudar_idx == 0
+
+        plan = inspeccionar_plan_pdfs(
+            lista_pdfs,
+            paginas_por_bloque=args.pages_per_chunk,
+            from_page=args.from_page,
+            to_page=args.to_page,
+            resume=args.resume,
+            output_dir=args.output_dir,
+        )
+        imprimir_resumen_plan(plan, modelo, args.pages_per_chunk, args.resume)
 
 
 def crear_parser() -> argparse.ArgumentParser:
@@ -346,6 +570,23 @@ def crear_parser() -> argparse.ArgumentParser:
         help=f"Número de páginas por bloque enviado a la API (por defecto {PAGINAS_POR_BLOQUE_DEFECTO}).",
     )
     parser.add_argument(
+        "--from-page",
+        type=int,
+        default=None,
+        help="Página inicial (base 1) desde la cual transcribir.",
+    )
+    parser.add_argument(
+        "--to-page",
+        type=int,
+        default=None,
+        help="Página final (base 1) hasta la cual transcribir.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continúa en el archivo *_contexto.md existente desde la última página procesada.",
+    )
+    parser.add_argument(
         "--output-dir",
         default=None,
         help="Directorio opcional donde guardar los archivos *_contexto.md generados.",
@@ -354,6 +595,11 @@ def crear_parser() -> argparse.ArgumentParser:
         "--env-file",
         default=None,
         help="Ruta explícita a un archivo .env con GEMINI_API_KEY.",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Muestra menú guiado con flechas antes de ejecutar (usado por el lanzador .bat).",
     )
     return parser
 
@@ -391,13 +637,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] {exc}")
         return 1
 
+    if args.interactive and sys.stdin.isatty():
+        continuar, plan = configurar_interactivo(args, lista_pdfs, modelo)
+        if not continuar:
+            print("\nOperación cancelada por el usuario.")
+            return 0
+    else:
+        plan = inspeccionar_plan_pdfs(
+            lista_pdfs,
+            paginas_por_bloque=args.pages_per_chunk,
+            from_page=args.from_page,
+            to_page=args.to_page,
+            resume=args.resume,
+            output_dir=args.output_dir,
+        )
+        imprimir_resumen_plan(plan, modelo, args.pages_per_chunk, args.resume)
+
     client = genai.Client(api_key=api_key)
-    for pdf_path in lista_pdfs:
+    for item in plan:
         procesar_pdf(
             client=client,
             modelo=modelo,
-            ruta_pdf=pdf_path,
+            item_plan=item,
             paginas_por_bloque=args.pages_per_chunk,
+            resume=args.resume,
             output_dir=args.output_dir,
         )
     return 0

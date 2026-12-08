@@ -10,11 +10,11 @@ Herramienta independiente para transcribir PDFs complejos (artículos científic
 
 ## Características principales
 
-- **Transcripción literal sin resúmenes:** conserva párrafos, listas, notas al pie, tablas Markdown y fórmulas matemáticas en LaTeX.
-- **Descripción visual técnica:** inserta bloques `[IMAGEN: ...]` detallando ejes, valores, flechas, componentes y relaciones de gráficos o diagramas.
-- **Procesamiento por bloques con guardado incremental:** divide el PDF con `PyMuPDF` (3 páginas por bloque por defecto) y escribe el progreso en disco conforme avanza.
-- **Privacidad en Google File API:** elimina automáticamente cada fragmento remoto de los servidores de Google en un bloque `finally`.
-- **Resiliencia ante cuota (`429`):** reintentos automáticos con pausa programada sin perder las páginas ya procesadas.
+- **Resumen previo siempre visible:** antes de consumir cuota, muestra total de páginas, rango efectivo, tamaño de bloque y llamadas estimadas a Gemini.
+- **Rango de páginas y reanudación (`--from-page`, `--to-page`, `--resume`):** procesa solo las páginas necesarias o continúa desde la última página transcrita sin reprocesar todo el documento.
+- **Transcripción literal + visión técnica:** conserva tablas Markdown, fórmulas LaTeX e inserta bloques `[IMAGEN: ...]` detallando gráficos, ejes y diagramas.
+- **Uso guiado con flechas (Drag & Drop):** al arrastrar PDFs sobre `Analizar_PDF.bat`, confirma con un `Enter` o ajusta opciones navegando con `↑/↓` sin escribir comandos.
+- **Privacidad en Google File API:** elimina automáticamente cada fragmento remoto al terminar cada bloque.
 
 ---
 
@@ -35,15 +35,16 @@ pip install "git+https://github.com/tcuenca1/local-doc-tools.git#subdirectory=to
 
 #### Uso desde carpeta local o `.zip` (Windows Drag & Drop)
 
-1. Copia `.env.example` a `.env` y coloca tu `GEMINI_API_KEY` (si omites este paso, la herramienta te la pedirá la primera vez en consola).
-2. Haz doble clic en `Analizar_PDF.bat` para crear el acceso directo en el Escritorio o preparar el entorno local `.venv`.
-3. Arrastra uno o más `.pdf` (o una carpeta) sobre el acceso directo.
+1. Copia `.env.example` a `.env` y coloca tu `GEMINI_API_KEY` (si omites este paso, se solicitará en el primer uso).
+2. Haz doble clic en `Analizar_PDF.bat` para crear el acceso directo en el Escritorio o preparar `.venv`.
+3. Arrastra uno o más `.pdf` (o una carpeta) sobre el acceso directo; revisa la estimación de llamadas y presiona `Enter` para iniciar.
 
 #### Ejemplos por CLI
 
 ```bash
 analizar-pdf documento.pdf
-analizar-pdf ./carpeta_pdfs --model gemini-2.5-flash --pages-per-chunk 3 --output-dir ./salida
+analizar-pdf libro.pdf --from-page 10 --to-page 30 --pages-per-chunk 3
+analizar-pdf libro.pdf --resume --output-dir ./salida
 ```
 
 ---

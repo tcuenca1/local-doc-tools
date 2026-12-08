@@ -4,16 +4,17 @@
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg?style=flat)](https://www.python.org/)
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-API-8E75B2.svg?style=flat)](https://aistudio.google.com/apikey)
 
-Herramienta independiente que analiza el contenido inicial de documentos académicos, reportes o artículos PDF mediante Google Gemini y genera copias normalizadas con el formato `ApellidoAño_TemaCorto.pdf` (por ejemplo, `Vaswani2017_AttentionIsAllYouNeed.pdf`).
+Herramienta independiente que analiza documentos académicos, reportes o artículos PDF mediante PyMuPDF y Google Gemini, genera una vista previa de nombres normalizados y crea copias no destructivas junto con un `manifest.csv`.
 
 ---
 
 ## Características principales
 
-- **Bajo consumo de tokens:** extrae únicamente las 2 primeras páginas (configurable con `--pages`) para capturar título, autores y resumen.
-- **No destructivo:** conserva intactos los archivos originales y guarda copias renombradas en `<Carpeta>_Renombrados/` (o en `--output-dir`).
-- **Tolerancia a límites de cuota (`429`):** pausas preventivas y reintentos automáticos para procesar carpetas completas sin interrupciones.
-- **Entrada flexible:** admite un PDF individual, múltiples archivos o carpetas enteras.
+- **Vista previa antes de copiar:** muestra la tabla `original -> renombrado` y permite confirmar con flechas/Enter (o simular en CLI con `--dry-run`).
+- **Plantillas de nombre configurables (`--format`):** `ApellidoAño_Tema` *(defecto)*, `Año_Apellido_Tema`, `Tema_Año` y `Autor_Titulo`.
+- **Soporte para PDFs escaneados:** si el PDF no tiene texto seleccionable, envía automáticamente la primera página en modo multimodal a Gemini.
+- **Trazabilidad con `manifest.csv`:** registra en CSV el mapeo exacto entre el nombre original y el renombrado.
+- **No destructivo:** conserva intactos los archivos originales y guarda copias en `<Carpeta>_Renombrados/`.
 
 ---
 
@@ -34,15 +35,15 @@ pip install "git+https://github.com/tcuenca1/local-doc-tools.git#subdirectory=to
 
 #### Uso desde carpeta local o `.zip` (Windows Drag & Drop)
 
-1. Copia `.env.example` a `.env` y coloca tu `GEMINI_API_KEY` (si omites este paso, la herramienta te la pedirá la primera vez en consola).
+1. Copia `.env.example` a `.env` y coloca tu `GEMINI_API_KEY` (o ingrésala la primera vez en consola).
 2. Haz doble clic en `Renombrar_PDFs.bat` para crear el acceso directo en el Escritorio o preparar `.venv`.
-3. Arrastra PDFs o carpetas sobre el acceso directo.
+3. Arrastra PDFs o carpetas sobre el acceso directo; revisa la tabla propuesta y presiona `Enter` para confirmar.
 
 #### Ejemplos por CLI
 
 ```bash
-renombrador-pdf ./papers
-renombrador-pdf articulo1.pdf articulo2.pdf --model gemini-2.5-flash-lite --output-dir ./renombrados
+renombrador-pdf ./papers --dry-run
+renombrador-pdf ./papers --format Año_Apellido_Tema --output-dir ./renombrados
 ```
 
 ---
