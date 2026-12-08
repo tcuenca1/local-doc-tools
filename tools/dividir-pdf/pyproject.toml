@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dividir-pdf"
+version = "1.0.0"
+description = "Herramienta local para dividir archivos PDF por rangos de páginas, cada N páginas o por marcadores/capítulos."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "pymupdf>=1.24.0",
+]
+
+[project.scripts]
+dividir-pdf = "dividir_pdf:main"
+
+[tool.setuptools]
+py-modules = ["dividir_pdf"]

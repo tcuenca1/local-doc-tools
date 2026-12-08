@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comprimir-pdf"
+version = "1.0.0"
+description = "Herramienta local para reducir el peso de archivos PDF con niveles configurables (ligero, equilibrado, máximo)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Terry Cuenca" }]
+dependencies = [
+    "pymupdf>=1.24.0",
+]
+
+[project.scripts]
+comprimir-pdf = "comprimir_pdf:main"
+
+[tool.setuptools]
+py-modules = ["comprimir_pdf"]
